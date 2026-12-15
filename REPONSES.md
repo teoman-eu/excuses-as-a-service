@@ -25,3 +25,14 @@
 5. **CI et CD** : `test` vérifie le code avant la fusion, c'est la CI. `deploy` met la nouvelle version en production, c'est le CD. En livraison continue, l'image est prête mais quelqu'un doit lancer le déploiement. En déploiement continu, tout est automatique. Mon pipeline fait du déploiement continu, car une fusion sur `main` met le site à jour.
 
 6. **`if: failure()`** : sur le job, il surveille les jobs `test`, `image` et `deploy` listés dans `needs`. Dans un step, il ne verrait que les échecs des étapes précédentes du même job. Sans condition sur le job, `notify-ko` serait ignoré dès qu'un job échoue, donc le step ne serait jamais lancé.
+
+# Séance 3
+
+## Prédictions
+
+| Patch | Job qui va échouer | Pourquoi |
+|---|---|---|
+| 1. `fix: compteur de votes` | `test` | les tests unitaires et e2e vérifient qu'un vote ajoute exactement 1 |
+| 2. `chore: outil de debug` | `image` | Trivy devrait trouver une faille dans la dépendance ajoutée |
+| 3. `feat: client GitHub` | `security` | gitleaks devrait trouver un jeton dans le code |
+| 4. `refactor: tirage aléatoire` | aucun | aucun test ne vérifie `/excuses/random` |
