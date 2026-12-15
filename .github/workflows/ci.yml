@@ -63,6 +63,15 @@ jobs:
             BUILD_DATE=${{ github.event.head_commit.timestamp }}
       - name: Scan image (Trivy)
         run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image --severity HIGH,CRITICAL --exit-code 1 excuses:ci
+      - name: Smoke test
+        run: |
+          docker network create smoke
+          docker run -d --name pg --network smoke -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=excuses postgres:16-alpine
+          timeout 60 sh -c 'until docker exec pg pg_isready -h localhost -U postgres; do sleep 1; done'
+          docker run -d --name app --network smoke -p 3000:3000 \
+            -e DATABASE_URL=postgres://postgres:postgres@pg:5432/excuses excuses:ci
+          timeout 60 sh -c 'until curl -fs localhost:3000/health; do sleep 1; done'
+          curl -f localhost:3000/excuses/random
       - name: Push image
         if: github.event_name == 'push'
         run: |
