@@ -71,3 +71,27 @@ jobs:
             sleep 10
           done
           exit 1
+
+  notify-ok:
+    needs: [test, image, deploy]
+    if: success()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Discord — deployed
+        run: |
+          curl -fsS -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"content\":\"✅ Déploiement réussi (sha ${GITHUB_SHA:0:7}) : ${{ vars.APP_URL }}\"}"
+
+  notify-ko:
+    needs: [test, image, deploy]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Discord — failed
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -fsS -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"content\":\"❌ Échec du pipeline (sha ${GITHUB_SHA:0:7}) : ${RUN_URL}\"}"
