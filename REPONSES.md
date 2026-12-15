@@ -1,30 +1,30 @@
-# Réponses
+# Séance 1
 
-1. **Couches et cache** : `FROM`, `WORKDIR`, `COPY package*.json` et `npm ci` changent rarement, donc restent en cache. `COPY . .` et `npm run build` changent dès que le code change. On copie `package*.json` avant le reste pour ne pas refaire `npm ci` à chaque modification du code.
+1. Cache : package.json et npm ci changent rarement, le code change souvent. On copie package.json en premier pour ne pas tout réinstaller à chaque fois.
 
-2. **`.dockerignore`** : sans lui, `COPY . .` copierait aussi `node_modules`, `dist`, `.git` et `.env`. Le build serait plus lourd et les modules de ma machine pourraient écraser ceux du conteneur. Avec le multi-étapes, ces fichiers restent dans l'étape de build car l'image finale ne récupère que `dist`. Dans une image à une seule étape, le `.env` et ses secrets seraient publiés avec l'image.
+2. .dockerignore : sans lui, on copie des fichiers inutiles comme node_modules, dist ou .git. Le .env avec les mots de passe pourrait aussi se retrouver dans l'image.
 
-3. **Image et conteneur** : l'image est un modèle figé, le conteneur est une instance lancée à partir de cette image. Un conteneur arrêté existe toujours (`docker ps -a`) et peut être relancé, sauf avec `--rm` qui le supprime à l'arrêt.
+3. Image et conteneur : l'image est le modèle, le conteneur est l'image qu'on a lancée. Un conteneur arrêté existe encore, sauf si on a mis --rm.
 
-4. **`npm ci` et `npm install`** : `npm ci` installe exactement les versions de `package-lock.json` et échoue s'il ne correspond pas à `package.json`. `package.json` seul donne des plages (`^12.0.1`), donc deux installations peuvent donner des versions différentes.
+4. npm ci : il installe exactement les versions du package-lock.json. Avec package.json seul, on peut avoir des versions différentes.
 
-5. **La taille** : une image lourde est plus longue à envoyer sur GHCR et à télécharger par Render, donc le déploiement est plus lent. Elle contient aussi plus de paquets inutiles, donc plus de failles possibles. Chez moi, l'image passe de 647 Mo à 407 Mo avec le multi-étapes (93 Mo compressée).
+5. Taille : une grosse image est plus longue à envoyer et à télécharger. La mienne est passée de 647 Mo à 407 Mo.
 
-6. **`localhost`** : dans un conteneur, `localhost` désigne le conteneur lui-même, et Postgres n'y tourne pas. En local, ça marche car le port 5432 est publié sur ma machine. Dans le conteneur, il faut utiliser `db:5432`, le nom du conteneur Postgres sur le réseau `excuses-net`.
+6. localhost : dans un conteneur, localhost c'est le conteneur lui-même. Il faut mettre db, le nom du conteneur Postgres.
 
-# Réponses séance 2
+# Séance 2
 
-1. **`checkout` et `setup-node`** : `checkout` copie le code du dépôt sur le runner, qui démarre vide. Sans lui, `npm ci` ne trouve pas `package.json` ni `package-lock.json`. `setup-node` installe la version de Node demandée et l'ajoute au `PATH`. Sans lui, on utiliserait la version déjà présente sur le runner, qui peut être différente de la 24.
+1. checkout et setup-node : checkout récupère mon code, sinon npm ci ne trouve pas package.json. setup-node installe la bonne version de Node. Sans lui, on aurait peut-être une autre version.
 
-2. **`sha-…` et `latest`** : `sha-…` désigne l'image d'un commit précis, alors que `latest` change à chaque publication. Avec le sha, on sait exactement ce qui tourne en production. Pour revenir en arrière, il suffit de redéployer un ancien tag, sans reconstruire l'image.
+2. sha-… et latest : avec sha-… on sait quelle version est en ligne, alors que latest change tout le temps. Pour revenir en arrière, on redéploie un ancien sha-….
 
-3. **`GITHUB_TOKEN` et PAT** : `GITHUB_TOKEN` est créé automatiquement pour chaque job et expire à la fin. Il est limité à ce dépôt et aux droits écrits dans `permissions`. Un PAT dure plus longtemps et peut donner accès à tous mes dépôts, donc une fuite est plus grave. La limite de `GITHUB_TOKEN` est qu'il ne marche pas en dehors du workflow ni, en général, sur d'autres dépôts.
+3. GITHUB_TOKEN et PAT : GITHUB_TOKEN est créé tout seul, marche seulement pour ce dépôt et expire à la fin du job. Un PAT dure plus longtemps et donne accès à plus de choses, donc c'est plus grave s'il fuite.
 
-4. **Secrets et variables** : toute personne qui a l'URL de `RENDER_DEPLOY_HOOK` peut lancer un déploiement, donc c'est un secret, masqué dans les logs. `APP_URL` est l'adresse publique du site, donc une variable suffit. Si le hook fuite, il faut le régénérer dans Render et mettre à jour le secret GitHub.
+4. Secrets et variables : avec le deploy hook, n'importe qui peut lancer un déploiement, donc c'est un secret. APP_URL est juste l'adresse du site, donc une variable suffit. Si le hook fuite, il faut en générer un nouveau.
 
-5. **CI et CD** : `test` vérifie le code avant la fusion, c'est la CI. `deploy` met la nouvelle version en production, c'est le CD. En livraison continue, l'image est prête mais quelqu'un doit lancer le déploiement. En déploiement continu, tout est automatique. Mon pipeline fait du déploiement continu, car une fusion sur `main` met le site à jour.
+5. CI et CD : test vérifie le code, c'est la CI. deploy met le site en ligne, c'est le CD. En livraison continue, quelqu'un doit lancer le déploiement. Chez moi tout est automatique, donc c'est du déploiement continu.
 
-6. **`if: failure()`** : sur le job, il surveille les jobs `test`, `image` et `deploy` listés dans `needs`. Dans un step, il ne verrait que les échecs des étapes précédentes du même job. Sans condition sur le job, `notify-ko` serait ignoré dès qu'un job échoue, donc le step ne serait jamais lancé.
+6. if: failure() : sur le job, il se lance si un des autres jobs a échoué. Dans un step, il ne verrait que les erreurs de son propre job.
 
 # Séance 3
 
@@ -32,7 +32,45 @@
 
 | Patch | Job qui va échouer | Pourquoi |
 |---|---|---|
-| 1. `fix: compteur de votes` | `test` | les tests unitaires et e2e vérifient qu'un vote ajoute exactement 1 |
-| 2. `chore: outil de debug` | `image` | Trivy devrait trouver une faille dans la dépendance ajoutée |
-| 3. `feat: client GitHub` | `security` | gitleaks devrait trouver un jeton dans le code |
-| 4. `refactor: tirage aléatoire` | aucun | aucun test ne vérifie `/excuses/random` |
+| 1 | test | un test vérifie qu'un vote ajoute 1 |
+| 2 | image | Trivy devrait trouver une faille |
+| 3 | security | gitleaks devrait trouver un jeton |
+| 4 | aucun | /excuses/random n'est pas testé |
+
+## Constats
+
+| Patch | Job en échec | Log | Cause | Prédiction |
+|---|---|---|---|---|
+| 1 | test | Expected: 3, Received: 4 | excuses.service.ts ligne 35 : un vote ajoute 2 au lieu de 1 | juste |
+| 2 | image | CVE-2021-44906 CRITICAL | package.json ligne 33 : minimist 1.2.5 a une faille | juste |
+| 3 | security | leaks found: 1 | github.ts ligne 3 : un jeton est écrit dans le code | juste |
+| 4 | aucun | erreur 42883 sur Render | /excuses/random répond 500 | juste |
+
+Smoke test : je pense que image sera rouge et que le site ne sera pas déployé. C'est bien le cas avec le patch 4. Sans le patch, tout est vert.
+
+## Fiche d'incident : /excuses/random ne marche plus
+
+- Date / Auteur de la fiche : 15/12/2026, Teoman
+- Commit / PR incriminé : PR n° 9, commit 22ec683
+- Symptôme observé : /excuses/random répond 500, les autres routes marchent
+- Job(s) en échec : aucun
+- Cause racine : src/excuses/excuses.service.ts ligne 21, RAND() à la place de RANDOM(). RAND() n'existe pas dans PostgreSQL.
+- Garde-fou qui aurait dû l'attraper : un smoke test
+- Pourquoi il est passé : aucun test n'appelle cette route
+- Correctif : retour à la version sha-06c086a, puis annulation du patch
+- Action préventive : smoke test ajouté, et un test e2e à faire sur cette route
+
+## Sous le capot
+
+1. Tag ou SHA : un tag peut être déplacé vers du code piégé, et mon pipeline le lancerait sans que je le sache. Un SHA correspond toujours au même code.
+
+2. Faux positif et faux négatif : un faux positif est une fausse alerte, par exemple gitleaks qui signale une clé d'exemple. Un faux négatif est un vrai problème pas détecté, par exemple une faille que Trivy ne connaît pas encore. Le faux négatif est le plus dangereux, car on croit que tout va bien.
+
+3. Tester l'image : c'est l'image qui est en ligne, pas seulement mon code. Trivy a trouvé 22 failles dans le npm de l'image Node, alors que npm audit ne regarde que les dépendances du projet.
+
+4. Où mettre les garde-fous : lint, tests unitaires et e2e dans test, gitleaks dans security, puis Trivy et le smoke test dans image avant de publier. Pour /excuses/random, les plus utiles sont le test e2e et le smoke test, car ils appellent vraiment la route.
+
+5. Patchs 1 à 3 :
+   - patch 1 : les tests, car le code marche mais le résultat est faux
+   - patch 2 : Trivy, car le problème vient d'une dépendance et pas du code
+   - patch 3 : gitleaks, car le jeton n'empêche pas le code de marcher
